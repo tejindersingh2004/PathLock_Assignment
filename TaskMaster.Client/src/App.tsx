@@ -1,125 +1,81 @@
 // src/App.tsx
-import React, { useState, useEffect } from 'react';
-import { type TaskItem, type NewTask } from './models/TaskItem'; // Note the 'type' keyword for modern TypeScript
-import { TaskService } from './services/TaskService';
+import React, { useState } from 'react';
+import { useTasks } from './useTasks'; // Import the new custom hook
+
+// --- Filter Types ---
+type FilterType = 'All' | 'Active' | 'Completed';
 
 const App: React.FC = () => {
-  // 1. State for holding the fetched task list (React Hook: useState)
-  const [tasks, setTasks] = useState<TaskItem[]>([]);
+  // Use the custom hook for state and CRUD operations. 'error' is REMOVED.
+  const { tasks, addTask, toggleTaskStatus, deleteTask } = useTasks();
   
-  // 2. State for the new task input field
+  // State for the new task input field
   const [newTaskDescription, setNewTaskDescription] = useState<string>('');
   
-  // 3. State for handling loading or connection errors
-  const [error, setError] = useState<string | null>(null);
+  // State for task filtering
+  const [filter, setFilter] = useState<FilterType>('All');
+  
+  // --- Filtering Logic ---
+  const filteredTasks = tasks.filter(task => {
+    if (filter === 'Active') return !task.isCompleted;
+    if (filter === 'Completed') return task.isCompleted;
+    return true; // 'All'
+  });
 
-  // Function to handle the GET request and update state
-  const fetchTasks = async () => {
-    try {
-      setError(null);
-      const data = await TaskService.getAllTasks(); // Calls your C# API
-      setTasks(data);
-    } catch (err) {
-      console.error("Error fetching tasks:", err);
-      // Display a helpful error message to the user
-      setError("Failed to load tasks from the API. Ensure your C# backend is running.");
-    }
-  };
-
-  // React Hook: useEffect runs once when the component first loads (GET)
-  useEffect(() => {
-    fetchTasks();
-  }, []); // Empty dependency array means it only runs on mount
-
-  // Handler for adding a new task (POST request)
-  const handleAddTask = async (e: React.FormEvent) => {
-    e.preventDefault(); 
+  // Handler for adding a new task
+  const handleAddTask = (e: React.FormEvent) => {
+    e.preventDefault();
     if (!newTaskDescription.trim()) return;
 
-    const newTask: NewTask = { description: newTaskDescription };
-
-    try {
-      setError(null);
-      await TaskService.addTask(newTask); 
-      // Re-fetch the entire list to update the UI
-      await fetchTasks();
-      
-      setNewTaskDescription('');
-    } catch (err) {
-      console.error("Error adding task:", err);
-      setError("Failed to add task.");
-    }
+    addTask(newTaskDescription); 
+    setNewTaskDescription('');
   };
 
-  // Handler for toggling completion status (PUT request)
-  const handleToggleStatus = async (id: string) => {
-    try {
-      setError(null);
-      await TaskService.toggleTaskStatus(id);
-      
-      // Optimistic update: instantly update the UI for a faster user experience
-      setTasks(prevTasks => 
-        prevTasks.map(task => 
-          task.id === id ? { ...task, isCompleted: !task.isCompleted } : task
-        )
-      );
-    } catch (err) {
-      console.error("Error toggling status:", err);
-      setError("Failed to toggle task status.");
-    }
-  };
-
-  // Handler for deleting a task (DELETE request)
-  const handleDeleteTask = async (id: string) => {
-    try {
-      setError(null);
-      await TaskService.deleteTask(id);
-      
-      // Filter the task out of the local state
-      setTasks(prevTasks => prevTasks.filter(task => task.id !== id));
-    } catch (err) {
-      console.error("Error deleting task:", err);
-      setError("Failed to delete task.");
-    }
-  };
-
+  // --- JSX (UI Rendering with Bootstrap Classes) ---
   return (
-    <div style={{ padding: '20px', maxWidth: '600px', margin: '0 auto', fontFamily: 'Arial' }}>
-      <h1>Basic Task Manager</h1>
+    <div className="container-fluid p-4" style={{ maxWidth: '600px', margin: '0 auto', fontFamily: 'Arial' }}>
+      <h1 className="text-center mb-4">TaskMaster</h1>
 
-      {/* Error Display */}
-      {error && <p style={{ color: 'red', border: '1px solid red', padding: '10px' }}>{error}</p>}
+      {/* The Error Display Block has been deleted */}
 
-      {/* Add Task Form (Handles POST) */}
-      <form onSubmit={handleAddTask} style={{ display: 'flex', gap: '10px', marginBottom: '30px' }}>
+      {/* 1. Add Task Form */}
+      <form onSubmit={handleAddTask} className="d-flex mb-4">
         <input
           type="text"
           value={newTaskDescription}
           onChange={(e) => setNewTaskDescription(e.target.value)}
           placeholder="Enter new task description"
-          style={{ flexGrow: 1, padding: '10px', border: '1px solid #ccc' }}
+          className="form-control me-2"
         />
-        <button type="submit" disabled={!newTaskDescription.trim()} style={{ padding: '10px 15px', backgroundColor: '#4CAF50', color: 'white', border: 'none', cursor: 'pointer' }}>
+        <button type="submit" className="btn btn-success" disabled={!newTaskDescription.trim()}>
           Add Task
         </button>
       </form>
 
-      {/* Task List (Handles GET, PUT, and DELETE interaction) */}
-      <ul style={{ listStyle: 'none', padding: 0 }}>
-        {tasks.map(task => (
+      {/* 2. Filter Buttons (Filtering Enhancement) */}
+      <div className="btn-group mb-3" role="group">
+        {['All', 'Active', 'Completed'].map((f) => (
+          <button
+            key={f}
+            type="button"
+            className={`btn ${filter === f ? 'btn-primary' : 'btn-outline-primary'}`}
+            onClick={() => setFilter(f as FilterType)}
+          >
+            {f}
+          </button>
+        ))}
+      </div>
+
+      {/* 3. Task List */}
+      <ul className="list-group">
+        {filteredTasks.map(task => (
           <li 
             key={task.id} 
-            style={{ 
-              display: 'flex', 
-              justifyContent: 'space-between', 
-              alignItems: 'center', 
-              padding: '10px 0', 
-              borderBottom: '1px solid #eee' 
-            }}
+            className="list-group-item d-flex justify-content-between align-items-center"
           >
-            {/* Task Description (Click to Toggle Completion - PUT) */}
+            {/* Task Description (Click to Toggle Status) */}
             <span 
-              onClick={() => handleToggleStatus(task.id)}
+              onClick={() => toggleTaskStatus(task.id)}
               style={{
                 cursor: 'pointer',
                 textDecoration: task.isCompleted ? 'line-through' : 'none',
@@ -130,22 +86,16 @@ const App: React.FC = () => {
               {task.description}
             </span>
 
-            {/* Delete Button (DELETE) */}
+            {/* Delete Button */}
             <button
-              onClick={() => handleDeleteTask(task.id)}
-              style={{ 
-                padding: '5px 10px', 
-                backgroundColor: '#f44336', 
-                color: 'white', 
-                border: 'none', 
-                cursor: 'pointer',
-                marginLeft: '10px'
-              }}
+              onClick={() => deleteTask(task.id)}
+              className="btn btn-danger btn-sm"
             >
               Delete
             </button>
           </li>
         ))}
+        {filteredTasks.length === 0 && <li className="list-group-item text-center text-muted">No {filter} tasks found.</li>}
       </ul>
     </div>
   );
